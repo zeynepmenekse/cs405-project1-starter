@@ -22,37 +22,130 @@ import { todo } from './todo.js';
 /* ------------------------------------------------------------- Part A ---- */
 
 /** The 4×4 identity. */
-export function identity() { return todo('mat4.identity'); }
+export function identity() { 
+  return new Float32Array([
+    1, 0, 0, 0,   // column 0  (x̂ stays x̂)
+    0, 1, 0, 0,   // column 1  (ŷ stays ŷ)
+    0, 0, 1, 0,   // column 2  (ẑ stays ẑ)
+    0, 0, 0, 1,   // column 3  (no translation)
+  ]);
+ }
+
 
 /** A · B (apply B first, then A). Must not modify a or b. */
-export function multiply(a, b) { return todo('mat4.multiply'); }
+export function multiply(a, b) {
+  const out = new Float32Array(16);          // 16 zeros: the result
+  for (let c = 0; c < 4; c++) {              // each column of the result
+    for (let r = 0; r < 4; r++) {            // each row of the result
+      let sum = 0;
+      for (let k = 0; k < 4; k++) {          // dot product: 4 pairs
+        sum += a[k * 4 + r] * b[c * 4 + k];  // (row r of A) · (column c of B)
+      }
+      out[c * 4 + r] = sum;                  // store at (row r, column c)
+    }
+  }
+  return out;
+}
 
-/** Translation by (tx, ty, tz). */
-export function translate(tx, ty, tz) { return todo('mat4.translate'); }
+/** Translation by (tx, ty, tz). */ //remember, each line is one column
+export function translate(tx, ty, tz) { 
+  return new Float32Array([
+    1, 0, 0, 0,   // column 0  (x̂ stays x̂)
+    0, 1, 0, 0,   // column 1  (ŷ stays ŷ)
+    0, 0, 1, 0,   // column 2  (ẑ stays ẑ)
+    tx, ty, tz, 1,   // column 3  (no translation)
+  ]);  
+}
 
 /** Rotation by `rad` about the x axis. */
-export function rotateX(rad) { return todo('mat4.rotateX'); }
+export function rotateX(rad) { 
+  const c = Math.cos(rad), s = Math.sin(rad);
+  return new Float32Array([
+    1, 0, 0, 0,
+    0, c, s, 0,
+    0, -s, c, 0,
+    0, 0, 0, 1,
+    ])}
 
 /** Rotation by `rad` about the y axis. */
-export function rotateY(rad) { return todo('mat4.rotateY'); }
+export function rotateY(rad) { 
+  const c = Math.cos(rad), s = Math.sin(rad);
+  return new Float32Array([
+    c, 0, -s, 0,
+    0, 1, 0, 0,
+    s, 0, c, 0,
+    0, 0, 0, 1,
+    ])}
+ 
 
 /** Rotation by `rad` about the z axis. */
-export function rotateZ(rad) { return todo('mat4.rotateZ'); }
+export function rotateZ(rad) { 
+  const c = Math.cos(rad), s = Math.sin(rad);
+  return new Float32Array([
+    c, s, 0, 0,
+    -s, c, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+    ])}
+
 
 /** Non-uniform scale by (sx, sy, sz). */
-export function scale(sx, sy, sz) { return todo('mat4.scale'); }
+export function scale(sx, sy, sz) { 
+  return new Float32Array([
+    sx, 0, 0, 0,
+    0, sy, 0, 0,
+    0, 0, sz, 0,
+    0, 0, 0, 1,
+    ])
+ }
+
 
 /** Mᵀ */
-export function transpose(m) { return todo('mat4.transpose'); }
+export function transpose(m) {
+  const out = new Float32Array(16);
+  for (let c=0; c<4; c++) {
+    for (let r = 0; r < 4; r++) {
+      out [c*4 + r] = m[r*4 + c];
+    }
+  }
+  return out;
+}
 
 /**
  * Inverse of a RIGID transform M = T·R (rotation + translation only, no scale).
- * Do not write a general 4×4 inverse: use the structure (Week 3).
+ * [R | t]⁻¹ = [Rᵀ | −Rᵀ t]
  */
-export function invertRigid(m) { return todo('mat4.invertRigid'); }
+export function invertRigid(m) {
+  const out = new Float32Array(16);
 
+  // 1) rotation part: transpose of the 3×3 block
+  for (let c = 0; c < 3; c++) {
+    for (let r = 0; r < 3; r++) {
+      out[c * 4 + r] = m[r * 4 + c];
+    }
+  }
+
+  // 2) translation part: −Rᵀ t   (entry r = −(column r of R) · t)
+  const tx = m[12], ty = m[13], tz = m[14];
+  for (let r = 0; r < 3; r++) {
+    out[12 + r] = -(m[r * 4 + 0] * tx + m[r * 4 + 1] * ty + m[r * 4 + 2] * tz);
+  }
+
+  out[15] = 1;   // bottom-right corner; indices 3, 7, 11 stay 0
+  return out;
+}
+
+// Each output number is (row r of M) · v
 /** M · v for a 4-component v = [x, y, z, w]; returns [x', y', z', w']. */
-export function transformVec4(m, v) { return todo('mat4.transformVec4'); }
+export function transformVec4(m, v) {
+  const out = [0, 0, 0, 0];
+  for (let r = 0; r < 4; r++) {          // each output number
+    for (let c = 0; c < 4; c++) {        // dot product of row r with v
+      out[r] += m[c * 4 + r] * v[c];
+    }
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------- Part C ---- */
 
