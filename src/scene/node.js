@@ -39,9 +39,11 @@ export class SceneNode {
    * update every child recursively. Called on the root with no argument.
    * @param {Float32Array} [parentWorld]  world matrix of the parent (identity for the root)
    */
-  updateWorld(parentWorld) {
-    return todo('SceneNode.updateWorld');
-  }
+  updateWorld(parentWorld = mat4.identity()) {
+    this.world = mat4.multiply(parentWorld, this.local);
+    for (const c of this.children) c.updateWorld(this.world);
+};
+  
 
   /** Visit this node and all descendants depth-first: fn(node, depth). */
   traverse(fn, depth = 0) {
