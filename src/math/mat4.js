@@ -17,7 +17,9 @@
  *
  * No maths libraries (no gl-matrix, no Three.js). Tests: tests/mat4.test.js
  */
+
 import { todo } from './todo.js';
+import * as vec3 from './vec3.js';
 
 /* ------------------------------------------------------------- Part A ---- */
 
@@ -155,21 +157,64 @@ export function transformVec4(m, v) {
  * Must stay finite when `up` is parallel to the view direction — handle it.
  * eye, target, up: [x, y, z]
  */
-export function lookAt(eye, target, up) { return todo('mat4.lookAt'); }
+
 
 /**
  * Perspective projection for WebGPU (depth z ∈ [0, 1]).
  * fovY: vertical field of view in radians; aspect = width / height;
  * near, far: positive distances along −z.
  */
-export function perspective(fovY, aspect, near, far) { return todo('mat4.perspective'); }
+
+export function lookAt(eye, target, up) {
+  // camera axes
+  const w = vec3.normalize(vec3.sub(eye, target));      // backward
+  let u = vec3.cross(up, w);                             // right (not yet normalised)
+
+  // degenerate case: up parallel to the view direction → cross product is ~0
+  if (vec3.length(u) < 1e-6) {
+    const helper = Math.abs(w[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+    u = vec3.cross(helper, w);
+  }
+  u = vec3.normalize(u);
+  const v = vec3.cross(w, u);                            // true up
+
+  // V = [Rᵀ | −Rᵀ·eye]: rows are u, v, w (written column by column below)
+  return new Float32Array([
+    u[0], v[0], w[0], 0,   // column 0
+    u[1], v[1], w[1], 0,   // column 1
+    u[2], v[2], w[2], 0,   // column 2
+    -vec3.dot(u, eye), -vec3.dot(v, eye), -vec3.dot(w, eye), 1,   // column 3
+  ]);
+}
+
+
+export function perspective(fovY, aspect, near, far) {
+  const f = 1 / Math.tan(fovY / 2);
+  const A = far / (near - far);
+  const B = (near * far) / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,    // column 0
+    0, f, 0, 0,             // column 1
+    0, 0, A, -1,            // column 2
+    0, 0, B, 0,             // column 3
+  ]);
+}
 
 /**
  * Orthographic projection for WebGPU (depth z ∈ [0, 1]) of the box
  * x ∈ [left, right], y ∈ [bottom, top], z ∈ [−near, −far] in view space.
  */
+
 export function orthographic(left, right, bottom, top, near, far) {
-  return todo('mat4.orthographic');
+  return new Float32Array([
+    2 / (right - left), 0, 0, 0,                      // column 0
+    0, 2 / (top - bottom), 0, 0,                      // column 1
+    0, 0, 1 / (near - far), 0,                        // column 2
+    -(right + left) / (right - left),                 // column 3: shifts
+    -(top + bottom) / (top - bottom),
+    near / (near - far),
+    1,
+  ]);
 }
 
 /* ------------------------------------------------- provided (not graded) - */

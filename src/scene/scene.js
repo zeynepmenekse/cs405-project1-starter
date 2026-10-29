@@ -6,50 +6,94 @@
  *     scene.draw(pass, viewProj)      inside the frame's render pass
  * and scene.reset() from the panel's "reset" button.
  *
- * Suggested steps
- *   Part A  Write a small mesh pipeline (copy the structure of
- *           render/painting.js: vertex buffer → uniform buffer → bind group
- *           → pipeline → draw). Use geometry.js for cube data. Place at least
- *           three objects in front of the painting (z > 0) with YOUR mat4.
- *   Part B  Build a SceneNode tree (scene/node.js), call root.updateWorld()
- *           in update(), and draw every node with  viewProj · node.world.
- *   Part D  Draw control points and the curve over the painting
- *           (topology 'line-strip' or 'point-list' works for a start).
- *
- * WebGPU gotcha: queue.writeBuffer() calls all run BEFORE the frame's
- * commands execute. If several objects share ONE uniform buffer, they all
- * see the last value written. Give each object its own uniform buffer (or
- * its own slice of a big one, with a dynamic offset).
- *
- * Call renderer.countDraw(vertexCount) after each draw so the vertex
- * counter in the panel is correct (Part E).
+ * Coordinates: the painting is the quad x ∈ [−a, a], y ∈ [−1, 1] at z = 0.
+ * "In front of the painting" means z > 0.
  */
+import * as mat4 from '../math/mat4.js';
+import { cube } from './geometry.js';
+import { MeshObject } from '../render/mesh.js';
+
+// Starting values of the UI-controlled object (Part A). reset() goes back to these.
+const DEFAULTS = { tx: 0.0, ty: -0.45, tz: 0.6, angle: 0.5, scale: 0.35, order: 'T·R·S' };
 
 export function createScene({ gpu, renderer, painting, panel }) {
-  const { device } = gpu;
   const state = {
     debugAxes: false,
+    ...DEFAULTS,
   };
 
-  // Example of wiring a control. Add a folder per part as you go.
-  const f = panel.folder('Scene');
-  f.toggle('debug axes', state, 'debugAxes');
-  f.note('Add your objects in src/scene/scene.js.');
+  /* ------------------------------------------------ Part A · objects -- */
+  const cubeData = cube();
+
+  // 1) The object you control from the panel.
+  const controlled = new MeshObject(gpu, cubeData, [0.85, 0.35, 0.10]);
+
+  // 2) and 3) Two objects placed with fixed matrices (M = T · R · S).
+  const fixed = [
+    {
+      mesh: new MeshObject(gpu, cubeData, [0.15, 0.45, 0.80]),
+      model: mat4.multiply(mat4.translate(-0.95, -0.65, 0.45),
+        mat4.multiply(mat4.rotateY(0.6), mat4.scale(0.3, 0.3, 0.3))),
+    },
+    {
+      mesh: new MeshObject(gpu, cubeData, [0.30, 0.70, 0.25]),
+      model: mat4.multiply(mat4.translate(0.95, -0.55, 0.40),
+        mat4.multiply(mat4.rotateX(0.4), mat4.scale(0.2, 0.6, 0.2))),
+    },
+  ];
+
+  // The two composition orders, recomputed in update().
+  let TRS = mat4.identity();
+  let SRT = mat4.identity();
+
+  /* ------------------------------------------------------------- UI -- */
+  const f = panel.folder('Part A · transformations');
+  const sliders = [
+    f.slider('translate x', state, 'tx', -2, 2, 0.01),
+    f.slider('translate y', state, 'ty', -1, 1, 0.01),
+    f.slider('translate z', state, 'tz', 0, 2, 0.01),
+    f.slider('angle (rad)', state, 'angle', -Math.PI, Math.PI, 0.01),
+    f.slider('scale', state, 'scale', 0.1, 1.5, 0.01),
+  ];
+  const orderSelect = f.select('order', ['T·R·S', 'S·R·T'], state.order, (v) => (state.order = v));
+  f.note('M = T·R·S');
+  const trsText = f.text();
+  f.note('M = S·R·T');
+  const srtText = f.text();
+  const activeText = f.text();
+
+  const g = panel.folder('Scene');
+  const axesToggle = g.toggle('debug axes', state, 'debugAxes');
 
   return {
     state,
 
     update(dt, time) {
-      // TODO: animate nodes, then root.updateWorld()
+      // Build the three basic matrices from the sliders…
+      const T = mat4.translate(state.tx, state.ty, state.tz);
+      const R = mat4.rotateY(state.angle);
+      const S = mat4.scale(state.scale, state.scale, state.scale);
+      // …and combine them in both orders. Read right to left: the rightmost acts first.
+      TRS = mat4.multiply(T, mat4.multiply(R, S)); // scale, then rotate, then translate
+      SRT = mat4.multiply(S, mat4.multiply(R, T)); // translate, then rotate, then scale
+
+      trsText.set(mat4.format(TRS));
+      srtText.set(mat4.format(SRT));
+      activeText.set(`drawing with: M = ${state.order}`);
     },
 
     /** @param {GPURenderPassEncoder} pass  @param {Float32Array} viewProj  P · V */
     draw(pass, viewProj) {
-      // TODO: one draw per object, with  mvp = viewProj · model
+      const M = state.order === 'T·R·S' ? TRS : SRT;
+      controlled.draw(pass, viewProj, M, renderer);
+      for (const o of fixed) o.mesh.draw(pass, viewProj, o.model, renderer);
     },
 
     reset() {
-      // TODO: put every object (and the camera, in main.js) back where it started
+      Object.assign(state, DEFAULTS);
+      for (const s of sliders) s.update();
+      orderSelect.set(state.order);
+      axesToggle.update();
     },
   };
 }
