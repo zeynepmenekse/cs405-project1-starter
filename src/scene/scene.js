@@ -12,13 +12,18 @@
 import * as mat4 from '../math/mat4.js';
 import { cube } from './geometry.js';
 import { MeshObject } from '../render/mesh.js';
+import { createMobile } from './mobile.js';
+import { createCurveEditor } from './curveEditor.js';
 
 // Starting values of the UI-controlled object (Part A). reset() goes back to these.
 const DEFAULTS = { tx: 0.0, ty: -0.45, tz: 0.6, angle: 0.5, scale: 0.35, order: 'T·R·S' };
 
-export function createScene({ gpu, renderer, painting, panel }) {
+export function createScene({ gpu, renderer, painting, panel, paintingId }) {
   const state = {
     debugAxes: false,
+    showA: true,
+    showB: true,
+    showD: true,
     ...DEFAULTS,
   };
 
@@ -62,8 +67,17 @@ export function createScene({ gpu, renderer, painting, panel }) {
   const srtText = f.text();
   const activeText = f.text();
 
+  /* ------------------------------------------------ Part B · mobile -- */
+  const mobile = createMobile({ gpu, renderer, panel });
+
+  /* ------------------------------------------------ Part D · curves -- */
+  const curves = createCurveEditor({ gpu, renderer, painting, panel, paintingId });
+
   const g = panel.folder('Scene');
   const axesToggle = g.toggle('debug axes', state, 'debugAxes');
+  const showAToggle = g.toggle('show Part A objects', state, 'showA');
+  const showBToggle = g.toggle('show Part B mobile', state, 'showB');
+  const showDToggle = g.toggle('show Part D curves', state, 'showD');
 
   return {
     state,
@@ -80,13 +94,25 @@ export function createScene({ gpu, renderer, painting, panel }) {
       trsText.set(mat4.format(TRS));
       srtText.set(mat4.format(SRT));
       activeText.set(`drawing with: M = ${state.order}`);
+
+      mobile.update(dt);
+      curves.update(dt);
     },
+
+    /* Mouse on the painting plane (main.js does the picking). */
+    pointerDown(xy) { return state.showD && curves.pointerDown(xy); },
+    pointerDrag(xy) { curves.pointerDrag(xy); },
+    pointerUp() { curves.pointerUp(); },
 
     /** @param {GPURenderPassEncoder} pass  @param {Float32Array} viewProj  P · V */
     draw(pass, viewProj) {
-      const M = state.order === 'T·R·S' ? TRS : SRT;
-      controlled.draw(pass, viewProj, M, renderer);
-      for (const o of fixed) o.mesh.draw(pass, viewProj, o.model, renderer);
+      if (state.showA) {
+        const M = state.order === 'T·R·S' ? TRS : SRT;
+        controlled.draw(pass, viewProj, M, renderer);
+        for (const o of fixed) o.mesh.draw(pass, viewProj, o.model, renderer);
+      }
+      if (state.showB) mobile.draw(pass, viewProj, state.debugAxes);
+      if (state.showD) curves.draw(pass, viewProj);
     },
 
     reset() {
@@ -94,6 +120,11 @@ export function createScene({ gpu, renderer, painting, panel }) {
       for (const s of sliders) s.update();
       orderSelect.set(state.order);
       axesToggle.update();
+      showAToggle.update();
+      showBToggle.update();
+      showDToggle.update();
+      mobile.reset();
+      curves.reset();
     },
   };
 }

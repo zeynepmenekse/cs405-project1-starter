@@ -9,7 +9,10 @@ import './ui/style.css';
 import { initWebGPU, showFatal } from './render/gpu.js';
 import { Renderer } from './render/renderer.js';
 import { Painting } from './render/painting.js';
-import { createCamera, viewProjection } from './scene/camera.js';
+import {
+  createCamera, createInspectionCamera, updateEye, viewProjection, pickPainting, frustumLines,
+} from './scene/camera.js';
+import { ColourObject } from './render/colourObject.js';
 import { createScene } from './scene/scene.js';
 import { createPanel } from './ui/panel.js';
 import { Stats } from './ui/stats.js';
@@ -44,24 +47,73 @@ async function main() {
       history.replaceState(null, '', `?painting=${id}`);
     });
 
-  const camera = createCamera();
+  /* -------------- cameras (Part C) --------------- */
+  const camera = createCamera();               // the one you orbit
+  const inspection = createInspectionCamera(); // fixed, looks at the first one from outside
+  const view = { which: 'main camera', frustum: true };
+
   const cf = panel.folder('Camera');
   const camStatus = cf.text('');
-  cf.select('projection', ['perspective', 'orthographic'], camera.projection, (v) => (camera.projection = v));
+  const projSelect = cf.select('projection', ['perspective', 'orthographic'], camera.projection, (v) => (camera.projection = v));
+  const camSliders = [
+    cf.slider('fovY (rad)', camera, 'fovY', 0.2, 2.0, 0.01),
+    cf.slider('near', camera, 'near', 0.01, 2, 0.01),
+    cf.slider('far', camera, 'far', 2, 100, 0.5),
+  ];
+  cf.note('Drag on the canvas to orbit, wheel to zoom.');
   const camReadout = cf.text('');
 
-  const scene = createScene({ gpu, renderer, painting, panel });
+  const scene = createScene({ gpu, renderer, painting, panel, paintingId: current.id });
 
   const vf = panel.folder('View');
-  vf.button('reset', () => { Object.assign(camera, createCamera()); scene.reset(); });
+  const viewSelect = vf.select('look through', ['main camera', 'inspection camera'], view.which, (v) => (view.which = v));
+  const frustumToggle = vf.toggle('show main camera frustum', view, 'frustum');
+  vf.button('reset', () => {
+    Object.assign(camera, createCamera());
+    Object.assign(view, { which: 'main camera', frustum: true });
+    projSelect.set(camera.projection);
+    viewSelect.set(view.which);
+    frustumToggle.update();
+    for (const sl of camSliders) sl.update();
+    scene.reset();
+  });
   vf.note(gpu.encodeSRGB ? 'sRGB: encoded in shader (fallback)' : 'sRGB: canvas -srgb view');
 
+  const frustum = new ColourObject(gpu, 'line-list', 64);
+
   /* -------------- input --------------- */
+  // A drag either moves a control point (Part D) or orbits the camera (Part C).
+  let mode = 'none';
+  const aspectNow = () => canvas.width / canvas.height;
+  const hit = (e) => pickPainting(camera, e.ndc, aspectNow());
+
   attachPointer(canvas, {
-    // TODO (Part C): orbit the camera on drag, zoom on wheel.
-    // TODO (Part D): pick / drag control points on the painting.
-    drag(e) {},
-    wheel(e) {},
+    down(e) {
+      mode = 'orbit';
+      if (view.which !== 'main camera') return; // points can only be picked in the main view
+      try {
+        const xy = hit(e);
+        if (xy && scene.pointerDown(xy)) mode = 'point';
+      } catch { /* camera maths not ready yet */ }
+    },
+    drag(e) {
+      if (mode === 'point') {
+        const xy = hit(e);
+        if (xy) scene.pointerDrag(xy);
+      } else if (mode === 'orbit' && view.which === 'main camera') {
+        camera.azimuth -= e.dx * 0.01;
+        // keep just short of straight up/down (lookAt also handles exactly ±90°)
+        camera.elevation = Math.max(-1.55, Math.min(1.55, camera.elevation + e.dy * 0.01));
+      }
+    },
+    up() {
+      if (mode === 'point') scene.pointerUp();
+      mode = 'none';
+    },
+    wheel(e) {
+      if (view.which !== 'main camera') return;
+      camera.radius = Math.max(0.8, Math.min(8, camera.radius * Math.exp(e.delta * 0.001)));
+    },
   });
 
   /* ------------ render loop ----------- */
@@ -74,21 +126,32 @@ async function main() {
     scene.update(dt, now / 1000);
 
     const aspect = canvas.width / canvas.height;
-    const vp = viewProjection(camera, aspect, painting.aspect);
-    camStatus.set(vp.fallback
-      ? `PLACEHOLDER view (no camera yet)\n${vp.missing}`
-      : `camera: P · V (${camera.projection})`);
-    camStatus.el.classList.toggle('warn', vp.fallback);
+    updateEye(camera);
+    const vpMain = viewProjection(camera, aspect, painting.aspect);
+    const vp = view.which === 'main camera' || vpMain.fallback
+      ? vpMain
+      : viewProjection(inspection, aspect, painting.aspect);
+
+    camStatus.set(vpMain.fallback
+      ? `PLACEHOLDER view (no camera yet)\n${vpMain.missing}`
+      : `camera: P · V (${camera.projection}) · looking through ${view.which}`);
+    camStatus.el.classList.toggle('warn', vpMain.fallback);
     camReadout.set(
       `eye    ${camera.eye.map((x) => x.toFixed(2)).join(', ')}\n` +
       `target ${camera.target.map((x) => x.toFixed(2)).join(', ')}\n` +
-      `fovY ${(camera.fovY * 180 / Math.PI).toFixed(1)}°  near ${camera.near}  far ${camera.far}`
+      `fovY ${(camera.fovY * 180 / Math.PI).toFixed(1)}°  near ${camera.near.toFixed(2)}  far ${camera.far.toFixed(1)}\n` +
+      `azimuth ${camera.azimuth.toFixed(2)}  elevation ${camera.elevation.toFixed(2)}  r ${camera.radius.toFixed(2)}`
     );
+
+    // The main camera's frustum, built in its view space and placed in the world with V⁻¹.
+    const showFrustum = !vpMain.fallback && view.which !== 'main camera' && view.frustum;
+    if (showFrustum) frustum.setData(frustumLines(camera, aspect));
 
     const paintingMVP = vp.fallback ? vp.matrix : mat4.multiply(vp.matrix, painting.model);
     renderer.render((pass) => {
       painting.draw(pass, paintingMVP, renderer);
       scene.draw(pass, vp.matrix);
+      if (showFrustum) frustum.draw(pass, vp.matrix, mat4.invertRigid(vpMain.view), renderer);
     });
 
     stats.end(renderer.stats);
