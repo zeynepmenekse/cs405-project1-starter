@@ -48,7 +48,7 @@ const COL = {
 
 export function createCurveEditor({ gpu, renderer, painting, panel, paintingId }) {
   const state = { ...DEFAULTS };
-  const a = painting.aspect;
+  let a = painting.aspect; // painting width / height; updated if another painting is loaded
 
   // pixel → world:  x = (2·px/W − 1)·a,   y = 1 − 2·py/H
   const toWorld = ([px, py]) => [(2 * px / IMAGE_PX[0] - 1) * a, 1 - 2 * py / IMAGE_PX[1]];
@@ -157,6 +157,14 @@ export function createCurveEditor({ gpu, renderer, painting, panel, paintingId }
 
     /* ------------------------------------------------------- update -- */
     update(dt) {
+      // Another painting was chosen in the panel: stretch the points sideways
+      // so they keep the same place relative to the painting (x is in [−a, a]).
+      if (painting.aspect !== a) {
+        const k = painting.aspect / a;
+        bez = bez.map(([x, y]) => [x * k, y]);
+        cr = cr.map(([x, y]) => [x * k, y]);
+        a = painting.aspect;
+      }
       if (state.animate) s = (s + dt * state.speed) % 1;
 
       // The traveller: M = T(position) · Rz(angle of the tangent) · S(long thin box)

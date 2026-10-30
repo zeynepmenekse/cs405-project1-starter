@@ -73,7 +73,7 @@ export function createScene({ gpu, renderer, painting, panel, paintingId }) {
   /* ------------------------------------------------ Part D · curves -- */
   const curves = createCurveEditor({ gpu, renderer, painting, panel, paintingId });
 
-  const g = panel.folder('Scene');
+  const g = panel.folder('Show / hide');
   const axesToggle = g.toggle('debug axes', state, 'debugAxes');
   const showAToggle = g.toggle('show Part A objects', state, 'showA');
   const showBToggle = g.toggle('show Part B mobile', state, 'showB');

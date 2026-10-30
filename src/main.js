@@ -52,7 +52,7 @@ async function main() {
   const inspection = createInspectionCamera(); // fixed, looks at the first one from outside
   const view = { which: 'main camera', frustum: true };
 
-  const cf = panel.folder('Camera');
+  const cf = panel.folder('Part C · camera');
   const camStatus = cf.text('');
   const projSelect = cf.select('projection', ['perspective', 'orthographic'], camera.projection, (v) => (camera.projection = v));
   const camSliders = [
@@ -65,7 +65,7 @@ async function main() {
 
   const scene = createScene({ gpu, renderer, painting, panel, paintingId: current.id });
 
-  const vf = panel.folder('View');
+  const vf = panel.folder('Part C · views + reset');
   const viewSelect = vf.select('look through', ['main camera', 'inspection camera'], view.which, (v) => (view.which = v));
   const frustumToggle = vf.toggle('show main camera frustum', view, 'frustum');
   vf.button('reset', () => {
