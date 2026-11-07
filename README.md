@@ -55,6 +55,16 @@ Control points can only be dragged while looking through the **main camera**.
 | | show main camera frustum | draws the main camera's frustum (visible from the inspection camera) |
 | | reset | restores the camera, all sliders, the curves and the animation |
 
+## Deliverables in this repository
+
+| Path | What it is |
+|---|---|
+| `report.pdf` | the project report (3–5 pages) |
+| `curves/curve-bezier-c1.json`, `curves/curve-catmull-rom.json` | the exported curves (normalised painting coordinates, origin top-left) |
+| `screenshots/` | the screenshots used in the report |
+
+The graded version is the tag `project1-final`.
+
 ## Code structure
 
 | Folder / file | Contents |
